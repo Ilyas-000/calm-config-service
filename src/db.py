@@ -54,18 +54,22 @@ def _run_migrations():
 
 @defer.inlineCallbacks
 def save_config(service: str, payload: dict[str, Any], version: int | None = None) -> ConfigEntry:
-    """Save config. If version is None, auto-increment."""
+    """Save config. If version is None, auto-increment atomically."""
+    payload_json = json.dumps(payload)
+
     if version is None:
         rows = yield _pool.runQuery(
-            "SELECT COALESCE(MAX(version), 0) + 1 FROM configurations WHERE service = %s",
-            (service,),
+            "INSERT INTO configurations (service, version, payload) "
+            "VALUES (%s, COALESCE((SELECT MAX(version) FROM configurations WHERE service = %s), 0) + 1, %s) "
+            "RETURNING version",
+            (service, service, payload_json),
         )
         version = rows[0][0]
-
-    yield _pool.runOperation(
-        "INSERT INTO configurations (service, version, payload) VALUES (%s, %s, %s)",
-        (service, version, json.dumps(payload)),
-    )
+    else:
+        yield _pool.runOperation(
+            "INSERT INTO configurations (service, version, payload) VALUES (%s, %s, %s)",
+            (service, version, payload_json),
+        )
 
     defer.returnValue(ConfigEntry(service=service, version=version, payload=payload))
 

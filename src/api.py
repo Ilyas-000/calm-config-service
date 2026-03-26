@@ -12,6 +12,8 @@ from twisted.web.http import Request
 from src import db
 from src.validation import parse_yaml, validate_config
 
+import psycopg2
+
 
 app = Klein()
 
@@ -31,6 +33,17 @@ def _error_response(request: Request, code: int, message: str, details: str = ""
     return _json_response(request, body, code)
 
 
+def _render_value(value: Any, variables: dict[str, str]) -> Any:
+    """Render a single value recursively."""
+    if isinstance(value, str):
+        return _jinja_env.from_string(value).render(**variables)
+    if isinstance(value, dict):
+        return _render_template(value, variables)
+    if isinstance(value, list):
+        return [_render_value(item, variables) for item in value]
+    return value
+
+
 def _render_template(payload: dict[str, Any], variables: dict[str, str]) -> dict[str, Any]:
     """Recursively render string values through Jinja2 sandbox."""
     rendered: dict[str, Any] = {}
@@ -41,10 +54,7 @@ def _render_template(payload: dict[str, Any], variables: dict[str, str]) -> dict
         elif isinstance(value, dict):
             rendered[key] = _render_template(value, variables)
         elif isinstance(value, list):
-            rendered[key] = [
-                _jinja_env.from_string(item).render(**variables) if isinstance(item, str) else item
-                for item in value
-            ]
+            rendered[key] = [_render_value(item, variables) for item in value]
         else:
             rendered[key] = value
     return rendered
@@ -53,7 +63,7 @@ def _render_template(payload: dict[str, Any], variables: dict[str, str]) -> dict
 @app.route("/config/<service>", methods=["POST"])
 @defer.inlineCallbacks
 def post_config(request: Request, service: str):
-    content_type = (request.getHeader("content-type") or "").lower()
+    content_type = (request.getHeader("content-type") or "").lower().split(";")[0].strip()
     if content_type not in ("application/x-yaml", "text/yaml", "text/x-yaml"):
         defer.returnValue(_error_response(
             request, 400, "Bad Content-Type",
@@ -77,8 +87,10 @@ def post_config(request: Request, service: str):
 
     try:
         entry = yield db.save_config(service, data, version)
-    except Exception as exc:
+    except psycopg2.IntegrityError as exc:
         defer.returnValue(_error_response(request, 409, "Conflict", str(exc)))
+    except Exception as exc:
+        defer.returnValue(_error_response(request, 500, "Internal error", str(exc)))
 
     defer.returnValue(_json_response(request, {
         "service": entry.service,
@@ -91,7 +103,12 @@ def post_config(request: Request, service: str):
 @defer.inlineCallbacks
 def get_config(request: Request, service: str):
     version_param = request.args.get(b"version", [None])[0]
-    version = int(version_param) if version_param else None
+    version: int | None = None
+    if version_param:
+        try:
+            version = int(version_param)
+        except (ValueError, TypeError):
+            defer.returnValue(_error_response(request, 400, "Bad request", "version must be an integer"))
 
     entry = yield db.get_config(service, version)
     if entry is None:

@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from jinja2 import UndefinedError
 from jinja2.exceptions import SecurityError
@@ -8,22 +10,21 @@ from jinja2 import StrictUndefined
 _jinja_env = SandboxedEnvironment(undefined=StrictUndefined)
 
 
+def _render_value(value: Any, variables: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return _jinja_env.from_string(value).render(**variables)
+    if isinstance(value, dict):
+        return _render_template(value, variables)
+    if isinstance(value, list):
+        return [_render_value(item, variables) for item in value]
+    return value
+
+
 def _render_template(payload: dict, variables: dict) -> dict:
     """Mirror of src.api._render_template for isolated testing."""
     rendered = {}
     for key, value in payload.items():
-        if isinstance(value, str):
-            tmpl = _jinja_env.from_string(value)
-            rendered[key] = tmpl.render(**variables)
-        elif isinstance(value, dict):
-            rendered[key] = _render_template(value, variables)
-        elif isinstance(value, list):
-            rendered[key] = [
-                _jinja_env.from_string(item).render(**variables) if isinstance(item, str) else item
-                for item in value
-            ]
-        else:
-            rendered[key] = value
+        rendered[key] = _render_value(value, variables)
     return rendered
 
 
@@ -54,6 +55,11 @@ class TestRenderTemplate:
         payload = {"items": ["{{ a }}", "static", "{{ b }}"]}
         result = _render_template(payload, {"a": "x", "b": "y"})
         assert result["items"] == ["x", "static", "y"]
+
+    def test_dict_inside_list(self):
+        payload = {"servers": [{"host": "{{ h }}", "port": 80}]}
+        result = _render_template(payload, {"h": "example.com"})
+        assert result["servers"] == [{"host": "example.com", "port": 80}]
 
     def test_undefined_variable_raises(self):
         payload = {"msg": "{{ undefined_var }}"}

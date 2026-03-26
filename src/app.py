@@ -20,8 +20,14 @@ def start():
     reactor.listenTCP(settings.APP_PORT, site)
 
 
+def _start_failed(failure):
+    log.err(failure, "Failed to start application")
+    reactor.stop()
+
+
 def main():
-    start()
+    d = start()
+    d.addErrback(_start_failed)
     reactor.run()
 
 
