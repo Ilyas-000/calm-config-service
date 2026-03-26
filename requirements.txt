@@ -1,0 +1,11 @@
+twisted[tls]==24.11.0
+klein==24.8.0
+txpostgres==1.7.0
+psycopg2-binary==2.9.10
+pyyaml==6.0.2
+jinja2==3.1.5
+
+# dev / tests
+pytest==8.3.4
+pytest-twisted==1.14.3
+treq==24.9.1
