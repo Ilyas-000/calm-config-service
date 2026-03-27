@@ -1,33 +1,31 @@
-from __future__ import annotations
-
 import sys
 
 from twisted.internet import reactor, defer
 from twisted.python import log
 from twisted.web.server import Site
 
-from src import db, settings
-from src.api import app
+from src.infrastructure import settings
+from src.infrastructure.database import init_pool
+from src.api.routes import app as klein_app
 
 
 @defer.inlineCallbacks
 def start():
     log.startLogging(sys.stdout)
-    yield db.init_pool()
-    log.msg(f"DB pool initialized, starting HTTP on port {settings.APP_PORT}")
-
-    site = Site(app.resource())
+    yield init_pool()
+    log.msg("Starting HTTP server on port=%d" % settings.APP_PORT)
+    site = Site(klein_app.resource())
     reactor.listenTCP(settings.APP_PORT, site)
 
 
-def _start_failed(failure):
+def on_start_failed(failure):
     log.err(failure, "Failed to start application")
     reactor.stop()
 
 
 def main():
-    d = start()
-    d.addErrback(_start_failed)
+    startup_deferred = start()
+    startup_deferred.addErrback(on_start_failed)
     reactor.run()
 
 

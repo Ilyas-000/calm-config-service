@@ -1,22 +1,20 @@
-from __future__ import annotations
-
+"""YAML parsing and config validation rules."""
 from typing import Any
 
 import yaml
 
-
-REQUIRED_FIELDS: list[str] = [
+REQUIRED_FIELDS = [
     "database.host",
     "database.port",
 ]
 
 
 def parse_yaml(raw: bytes) -> dict[str, Any]:
-    """Parse raw bytes as YAML. Raises ValueError on invalid input."""
+    """Parse raw bytes as YAML dict. Raises ValueError on bad input."""
     try:
         data = yaml.safe_load(raw)
     except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid YAML: {exc}")
+        raise ValueError("Invalid YAML: %s" % exc)
 
     if not isinstance(data, dict):
         raise ValueError("YAML root must be a mapping")
@@ -25,14 +23,14 @@ def parse_yaml(raw: bytes) -> dict[str, Any]:
 
 
 def validate_config(data: dict[str, Any]) -> list[str]:
-    """Return list of missing required field paths. Empty list = valid."""
-    errors: list[str] = []
+    """Check required fields by dot-path. Returns list of errors."""
+    errors = []
     for field_path in REQUIRED_FIELDS:
         parts = field_path.split(".")
-        current: Any = data
+        current = data
         for part in parts:
             if not isinstance(current, dict) or part not in current:
-                errors.append(f"Missing required field: {field_path}")
+                errors.append("Missing required field: %s" % field_path)
                 break
             current = current[part]
     return errors
